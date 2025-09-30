@@ -1,16 +1,15 @@
 package org.example.sansamstock.listener;
-import com.rabbitmq.client.Channel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.example.sansamstock.global.event.StockDecreaseRequestedEvent;
+import org.example.sansamstock.global.exception.CustomException;
+import org.example.sansamstock.global.exception.ErrorCode;
+import org.example.sansamstock.kafka.topic.KafkaTopics;
+import org.example.sansamstock.publisher.StockResultPublisher;
 import org.example.sansamstock.service.StockService;
-import org.springframework.amqp.core.Message;
-import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
-import java.io.IOException;
-
-import static org.example.sansamstock.rabbitmq.RabbitNames.Q_REQ;
 
 
 @Component
@@ -18,18 +17,30 @@ import static org.example.sansamstock.rabbitmq.RabbitNames.Q_REQ;
 @RequiredArgsConstructor
 public class StockDecreaseRequestedListener {
     private final StockService stockService;
+    private final StockResultPublisher stockResultPublisher;
 
-    @RabbitListener(queues = Q_REQ, concurrency = "3")
-    public void onMessage(StockDecreaseRequestedEvent event, Message message, Channel channel) throws IOException{
-        long tag = message.getMessageProperties().getDeliveryTag();
+
+    @KafkaListener(
+            topics = KafkaTopics.STOCK_DECREASE_REQUEST,
+            containerFactory = "kafkaListenerContainerFactory"
+    )
+    public void stockDecreaseRequested(StockDecreaseRequestedEvent event) {
         try{
             event.lines().forEach(
-                    line -> stockService.decreaseStock(line.detailId(), line.quantity())
+                    line -> stockService.decreaseStock(line.detailId(),line.quantity())
             );
-            channel.basicAck(tag,false);
-        }catch(Exception e){
-            log.error("재고 감소 실패, DLX 보내짐, eventId={}", event.eventId());
-            channel.basicNack(tag,false,false);
+            stockResultPublisher.publishConfirmed(event);
+            log.info("재고 감소 성공 eventId = {}", event.eventId());
+        }catch(CustomException e){
+          if(e.getErrorCode() == ErrorCode.NOT_ENOUGH_STOCK){
+              stockResultPublisher.publishRejected(event, "NOT_ENOUGH_STOCK");
+              log.error("재고 부족 eventId = {}", event.eventId());
+              return; //정상종료 시켜야하니까..
+          }
+        } catch(Exception e){
+            stockResultPublisher.publishRejected(event, "SERVER_ERROR");
+            log.error("재고 감소 실패 eventId = {}", event.eventId(), e);
+            throw e;
         }
     }
 

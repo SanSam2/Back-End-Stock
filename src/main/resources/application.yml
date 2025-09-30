@@ -17,13 +17,13 @@ server:
 logging:
   level:
     root: INFO
-    org.springframework: DEBUG
+    org.springframework: INFO
     org.springframework.transaction: DEBUG
     org.springframework.orm.jpa.JpaTransactionManager: DEBUG
     org.hibernate: ERROR
     org.hibernate.SQL: OFF
     org.hibernate.type.descriptor.sql: OFF
-    com.zaxxer.hikari: DEBUG
+    com.zaxxer.hikari: INFO
 
 spring:
   thymeleaf:
@@ -34,20 +34,36 @@ spring:
     activate:
       on-profile: local
 
-  rabbitmq:
-    host: localhost
-    port: 5672
-    username: dev
-    password: dev
-    template:
-      mandatory: true
-    publisher-confirm-type: correlated
-    publisher-returns : true
+  kafka:
+    bootstrap-servers: kafka:9092
+
+    # 요청 consume (detailId=Long, value=RequestedEvent)
+    consumer:
+      group-id: stock-writer
+      key-deserializer: org.apache.kafka.common.serialization.LongDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      max-poll-records: 32
+      properties:
+        fetch.min.bytes: 1
+        fetch.max.wait.ms: 50
+        spring.json.trusted.packages: "org.example.sansam*,org.example.sansamstock*"
+        spring.json.use.type.headers: false
+        spring.json.value.default.type: "org.example.sansamstock.global.event.StockDecreaseRequestedEvent"
+      auto-offset-reset: latest
+      enable-auto-commit: false
+
     listener:
-      simple:
-        acknowledge-mode: manual
-        prefetch: 200  #?? ? ?? ?? ???, ?? ?? 200?? 500? ????, 200?? ?????.
-        concurrency: 3 #??? 3? ????...??? ??? ???
+      ack-mode: BATCH
+      concurrency: 12
+
+    # 결과 produce (orderId=String, value=ResultEvent)
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      properties:
+        spring.json.add.type.headers: false
+        linger.ms: 0
+        compression.type: none
 
 
   datasource:

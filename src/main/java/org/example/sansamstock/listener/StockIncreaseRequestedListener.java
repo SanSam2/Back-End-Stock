@@ -1,19 +1,16 @@
 package org.example.sansamstock.listener;
 
-
-import com.rabbitmq.client.Channel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 import org.example.sansamstock.global.event.StockIncreaseRequestedEvent;
+import org.example.sansamstock.kafka.topic.KafkaTopics;
+
 import org.example.sansamstock.service.StockService;
-import org.springframework.amqp.core.Message;
-import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
-import java.io.IOException;
 
-import static org.example.sansamstock.rabbitmq.RabbitNames.Q_REQ;
 
 @Component
 @Slf4j
@@ -22,15 +19,19 @@ public class StockIncreaseRequestedListener {
 
     private final StockService stockService;
 
-    @RabbitListener(queues = Q_REQ, concurrency = "3")
-    public void onMessage(StockIncreaseRequestedEvent event, Message message, Channel channel) throws IOException {
-        long tag = message.getMessageProperties().getDeliveryTag();
+    @KafkaListener(
+            topics = KafkaTopics.STOCK_INCREASE_REQUEST,
+            containerFactory = "kafkaListenerContainerFactory"
+    )
+    public void stockDecreaseRequested(StockIncreaseRequestedEvent event) {
         try{
             stockService.increaseStock(event.detailId(),event.quantity());
-            channel.basicAck(tag,false);
+            log.info("재고 증가 성공 eventId = {}", event.eventId());
         }catch(Exception e){
-            log.error("재고 감소 실패, DLX 보내짐, eventId={}", event.eventId());
-            channel.basicNack(tag,false,false);
+            log.error("재고 증가 실패 eventId = {}", event.eventId(), e);
+            throw e;
         }
     }
+
+
 }
