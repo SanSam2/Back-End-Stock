@@ -25,5 +25,10 @@ public class Stock {
         //JPA only
     }
 
+    public Stock(int stockQuantity, Long productDetailsId) {
+        this.stockQuantity = stockQuantity;
+        this.productDetailsId = productDetailsId;
+    }
+
 
 }
